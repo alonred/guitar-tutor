@@ -83,6 +83,7 @@ label{color:var(--mute)}
     <div>
       <p class="big" id="name">Em</p>
       <p class="sub" id="sub">מי מינור</p>
+      <p class="tip" id="heard" dir="ltr" style="text-align:right;min-height:1.2em"></p>
       <p id="status">לחץ על "התחל" ותן לדפדפן גישה למיקרופון. הקול יגיע למשקפיים.</p>
       <div class="meter" aria-hidden="true"><i id="lvl"></i></div>
       <div class="row mic">
@@ -97,6 +98,8 @@ label{color:var(--mute)}
         <div class="row"><label for="voiceSel">קול</label><select id="voiceSel"></select><button id="vTest">נסה</button></div>
         <div class="row"><label for="vRate">מהירות</label><input type="range" id="vRate" min="0.7" max="1.4" step="0.05" value="1.05">
           <label for="vPitch">גובה</label><input type="range" id="vPitch" min="0.6" max="1.6" step="0.05" value="1"></div>
+        <div class="row"><button id="recBtn">הקלט דוגמה (6 שניות) ושמור קובץ</button></div>
+        <p class="tip">בחר אקורד, לחץ, ופרוט אותו 3–4 פעמים. הקובץ נשמר בטלפון. שלח לי אותו כדי שאכוונן את הזיהוי לגיטרה שלך.</p>
         <p class="tip" id="diag" dir="auto"></p>
         <p class="tip" id="voiceHint">לקול עברי טבעי בחינם באייפון: הגדרות › נגישות › תוכן מדובר › קולות › עברית › הורד את Carmit (משופר). אחר כך רענן את הדף ובחר אותו כאן (מסומן ★).</p>
       </details>
@@ -409,6 +412,16 @@ async function revive(why){
   try{await openMic($('micSel').value||'')}catch(e){try{await openMic('')}catch(e2){diagNote='נכשל: '+e2.message}}
 }
 $('micSel').onchange=async()=>{try{const l=await openMic($('micSel').value);status('עברתי למיקרופון: '+l+'. נגן משהו ותראה אם הפס זז.')}catch(e){status('לא הצלחתי לפתוח את המיקרופון הזה.','bad')}};
+$('recBtn').onclick=async()=>{
+  if(!stream&&!(await start(false)))return;
+  if(!window.MediaRecorder){status('הדפדפן לא תומך בהקלטה.','bad');return}
+  const mt=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
+  const rec=new MediaRecorder(stream,mt?{mimeType:mt}:{}),parts=[];rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+  rec.onstop=()=>{const type=rec.mimeType||mt||'audio/mp4',blob=new Blob(parts,{type}),a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=`guitar-${cur.id.replace('#','s')}-${Date.now()}.${/webm/.test(type)?'webm':'m4a'}`;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);$('recBtn').textContent='הקלט דוגמה (6 שניות) ושמור קובץ';status('נשמר קובץ: '+a.download,'ok')};
+  rec.start();$('recBtn').textContent='מקליט… פרוט '+cur.id;status('מקליט 6 שניות. פרוט '+cur.id+' כמה פעמים.');setTimeout(()=>rec.stop(),6000);
+};
 document.addEventListener('pointerdown',()=>{if(ac&&ac.state!=='running')ac.resume().catch(()=>{})});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&an&&!isT){if(ac.state!=='running')ac.resume().catch(()=>{});zeroSince=zeroSince||performance.now()}});
 function watchdog(){
@@ -436,7 +449,7 @@ function peak(m,f){const c=bin(f),w=Math.max(2,c*.025);let mx=0;for(let i=Math.f
 function floorOf(m){const a=Math.floor(bin(70)),b=Math.ceil(bin(1500)),sl=Array.from(m.slice(a,b)).sort((x,y)=>x-y);return sl[sl.length>>1]||1e-9}
 
 let rms=0,bg=null,bgN=0;
-function denoise(m){if(!bg||bg.length!==m.length)return m;const o=new Float32Array(m.length);for(let i=0;i<m.length;i++)o[i]=Math.max(0,m[i]-1.5*bg[i]);return o}
+function denoise(m){if(!bg||bg.length!==m.length)return m;const o=new Float32Array(m.length);for(let i=0;i<m.length;i++)o[i]=Math.max(0,m[i]-1.2*bg[i]);return o}
 function tick(){
   an.getFloatTimeDomainData(tb);
   let s=0;for(let i=tb.length-1024;i<tb.length;i++)s+=tb[i]*tb[i];
@@ -449,8 +462,9 @@ function tick(){
   else if(mode==='tab'&&auto)tabTick(now);
   else if(mode==='theory'&&auto)quizTick(now);
   else if(mode==='learn'&&auto)collect(now,judge);
-  if((mode==='learn'||mode==='tab')&&state==='idle'&&rms<T0()*1.2&&!busy()&&++bgN%5===0){an.getFloatFrequencyData(fb);
-    if(!bg||bg.length!==fb.length)bg=new Float32Array(fb.length);for(let i=0;i<fb.length;i++)bg[i]=bg[i]*.85+10**(fb[i]/20)*.15}
+  if((mode==='learn'||mode==='tab')&&state==='idle'&&now-t0>2500&&!busy()&&++bgN%5===0){an.getFloatFrequencyData(fb);
+    if(!bg||bg.length!==fb.length){bg=new Float32Array(fb.length);for(let i=0;i<fb.length;i++)bg[i]=10**(fb[i]/20)}
+    else for(let i=0;i<fb.length;i++){const v=10**(fb[i]/20);bg[i]=v<bg[i]?v:bg[i]*1.03}} // minimum tracking: follows the noise floor, never the guitar's ringing
   avg=avg*.95+rms*.05;
 }
 function collect(now,cb){
@@ -484,6 +498,8 @@ function judge(m0){
   const tpc=new Set(cur.iv.map(v=>(cur.root+v)%12)),sup=best.iv.every?[...tpc].every(p=>best.iv.some(v=>(best.root+v)%12===p)):false; // best is the same chord plus extra colour (C vs Cmaj7): harmonics do that
   const tol=sup?.06:.02,need=[.72,.8,.87][L-1],chordOk=mine>=sims[bi]-tol&&mine>need;
   const wrong=best.id!==cur.id&&sims[bi]-mine>(L===1?.05:.04)+(sup?.04:0);
+  {const top=sims.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).slice(0,3);
+   $('heard').textContent=`heard: ${top.map(([v,i])=>ALL[i].id+' '+Math.round(v*100)).join(' · ')}   |   ${cur.id} ${Math.round(mine*100)} · level ${Math.round(ref/floor)}`}
   last={miss,extra,inR:+inR.toFixed(2),best:best.id,mine:+mine.toFixed(3),bs:+sims[bi].toFixed(3),chordOk,L};
   if(ref<floor*6){const t='לא שמעתי טוב. פרוט שוב, קצת יותר חזק, וקרב את הטלפון.';status(t,'bad');say(t);return}
   show(mark);
@@ -801,6 +817,7 @@ window.__test={
   real(notes,noise=.004){const t=ac.currentTime;notes.forEach(f0=>{const det=2**((Math.random()*16-8)/1200),hs=f0<150?[.15,1,.7,.5,.35,.25]:[1,.7,.45,.3,.2,.1];
     hs.forEach((a,k)=>{const h=k+1,o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f0*det*h*(1+.0004*h*h);g.gain.setValueAtTime(.05*a,t);g.gain.exponentialRampToValueAtTime(.0005,t+1.2+.4/h);o.connect(g).connect(src);o.start(t);o.stop(t+2)})});
     const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*noise;const n=ac.createBufferSource();n.buffer=b;n.connect(src);n.start(t)},
+  async playFile(url){const ab=await (await fetch(url)).arrayBuffer(),b=await ac.decodeAudioData(ab),n=ac.createBufferSource();n.buffer=b;n.connect(src);n.start();return b.duration},
   hum(level=.006){const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*level+level*.8*Math.sin(2*Math.PI*(i/ac.sampleRate)*150)+level*.5*Math.sin(2*Math.PI*(i/ac.sampleRate)*300);const n=ac.createBufferSource();n.buffer=b;n.loop=true;n.connect(src);n.start()},
   shapeFreqs(sh,skip=[],extra=[]){return sh.f.map((fr,i)=>(fr<0&&!extra.includes(i))||skip.includes(i)?0:mf(OPEN[i]+Math.max(fr,0))).filter(Boolean)},
   snap(){auto=false;an.getFloatFrequencyData(fb);judge(fb.map(v=>10**(v/20)));return last},
