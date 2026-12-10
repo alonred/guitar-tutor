@@ -187,7 +187,7 @@ label{color:var(--mute)}
 
   <section id="fbBand" hidden>
     <div class="fbwrap"><div id="fb"></div></div>
-    <p class="tip" id="fbLegend" hidden style="margin:10px 6px 0">זהב = התו לנגן עכשיו · ירוק 1, 2, 3 = התווים הבאים בתור · המספר למטה = מספר השריג · שורה עליונה = מיתר 1 (הדק), כמו בטאב.</p>
+    <p id="fbLegend" hidden style="margin:12px 6px 0;text-align:center;line-height:1.6"></p>
     <div class="lesson">
       <div id="lsMap">
         <h2>איך מוצאים כל תו על הגיטרה</h2>
@@ -710,15 +710,25 @@ function fbDraw(dots,label,F=15){
   $('fb').innerHTML=s+'</svg>';
 }
 function tabFret(){
-  const NN2=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-  const mx=tabEv.reduce((x,e)=>Math.max(x,...e.notes.map(n=>n.f)),0),F=Math.min(24,Math.max(12,mx+1)),dots=[],used=new Set();
-  const ev=tabEv[ti];
-  if(ev)ev.notes.forEach(n=>{used.add(n.s+':'+n.f);dots.push({s:n.s,f:n.f,label:NN2[noteMidi(n)%12],color:'#e2b14a'})});
-  for(let k=1;k<=3&&ti+k<tabEv.length;k++)tabEv[ti+k].notes.forEach(n=>{const key=n.s+':'+n.f;if(used.has(key))return;used.add(key);
-    dots.unshift({s:n.s,f:n.f,label:String(k),color:'#7fd18b',dim:k>1})});
-  fbDraw(dots,'tab',F);
-  const g=[...$('fb').querySelectorAll('circle')].find(c=>c.getAttribute('fill')==='#e2b14a'&&c.getAttribute('r')==='15'),wr=$('fb').parentElement;
-  if(g){const sv=$('fb').querySelector('svg'),k=sv.clientWidth/1000,x=+g.getAttribute('cx')*k;wr.scrollTo({left:Math.max(0,x-wr.clientWidth/2),behavior:'smooth'})}
+  const ev=tabEv[ti],nx=tabEv[ti+1];
+  const mx=tabEv.reduce((x,e)=>Math.max(x,...e.notes.map(n=>n.f)),0),lo=mx>7?Math.max(0,Math.min(...(ev||nx||{notes:[{f:0}]}).notes.map(n=>n.f))-2):0,F=mx>7?6:Math.max(4,mx+1);
+  const W=430,x0=66,w=(W-x0-20)/F,ys=k=>40+(k-1)*46,xf=f=>f===0?x0-34:x0+(f-lo-.5)*w,H=40+5*46+60;
+  let o=`<svg viewBox="0 0 ${W} ${H}" style="min-width:0;max-width:640px;margin:auto" role="img" aria-label="איפה לנגן">`;
+  o+=`<rect x="${x0}" y="18" width="${W-x0-20}" height="${5*46+44}" rx="8" fill="#3a2419"/>`;
+  if(lo===0)o+=`<rect x="${x0-5}" y="18" width="9" height="${5*46+44}" fill="#f6ece0"/>`;
+  for(let f=1;f<=F;f++)o+=`<line x1="${x0+f*w}" x2="${x0+f*w}" y1="18" y2="${5*46+62}" stroke="#c9a96a" stroke-width="3"/>`;
+  for(let k=1;k<=6;k++)o+=`<line x1="${x0-28}" x2="${W-20}" y1="${ys(k)}" y2="${ys(k)}" stroke="#d8c3a5" stroke-width="${1+k*.5}"/><text x="6" y="${ys(k)+6}" font-size="17" fill="#c9b39d" font-family="Heebo">${k}</text>`;
+  for(let f=1;f<=F;f++)o+=`<text x="${x0+(f-.5)*w}" y="${H-12}" font-size="19" fill="#c9b39d" text-anchor="middle" font-family="Heebo">${lo+f}</text>`;
+  o+=`<text x="4" y="${H-12}" font-size="14" fill="#8a7462" font-family="Heebo">שריג</text>`;
+  const dot=(n,big)=>{const cx=xf(n.f),cy=ys(n.s);return big
+    ?`<circle cx="${cx}" cy="${cy}" r="22" fill="#e2b14a" stroke="#fff6dc" stroke-width="3"/><text x="${cx}" y="${cy+7}" font-size="20" font-weight="800" text-anchor="middle" fill="#1e120d" font-family="Heebo">${n.f}</text>`
+    :`<circle cx="${cx}" cy="${cy}" r="16" fill="none" stroke="#7fd18b" stroke-width="3" stroke-dasharray="5 4"/>`};
+  if(nx)nx.notes.forEach(n=>{if(!ev||!ev.notes.some(m=>m.s===n.s&&m.f===n.f))o+=dot(n,false)});
+  if(ev)ev.notes.forEach(n=>o+=dot(n,true));
+  $('fb').innerHTML=o+'</svg>';
+  $('fb').parentElement.scrollLeft=0;
+  const t=ev?ev.notes.map(n=>n.f===0?`מיתר ${n.s} בלי אצבע`:`מיתר ${n.s}, שריג ${n.f}`).join(' + '):'סיימת!';
+  $('fbLegend').innerHTML=`<b style="font-size:1.35em;color:var(--gold,#e2b14a)">${esc(t)}</b><br>נגן את העיגול הצהוב. העיגול הירוק המקווקו הוא התו הבא.`;
 }
 function thMap(){
   const dots=[];for(let k=1;k<=6;k++)for(let f=0;f<=15;f++){const pc=(OPEN[6-k]+f)%12;
@@ -802,7 +812,7 @@ $('quizGo').onclick=async()=>{if(quiz){quizStop();thMap();status('החידון �
 function setMode(m){
   mode=m;state='idle';
   document.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.m===m));
-  $('pLearn').hidden=m!=='learn';$('pTab').hidden=m!=='tab';$('pTune').hidden=m!=='tune';$('pPrac').hidden=m!=='practice';$('pTheory').hidden=m!=='theory';$('fbBand').hidden=m!=='theory'&&m!=='tab';document.querySelector('#fbBand .lesson').hidden=m!=='theory';$('fbLegend').hidden=m!=='tab';if(m!=='theory'&&quiz)quizStop();
+  $('pLearn').hidden=m!=='learn';$('pTab').hidden=m!=='tab';$('pTune').hidden=m!=='tune';$('pPrac').hidden=m!=='practice';$('pTheory').hidden=m!=='theory';$('fbBand').hidden=m!=='theory'&&m!=='tab';{const st=document.querySelector('.stage'),fb=$('fbBand');st.parentNode.insertBefore(fb,m==='tab'?st:st.nextSibling)}document.querySelector('#fbBand .lesson').hidden=m!=='theory';$('fbLegend').hidden=m!=='tab';$('dia').style.display=m==='tab'?'none':'';if(m!=='theory'&&quiz)quizStop();
   if(m!=='practice'&&pRun){pRun=false;clearInterval(pT);$('pgo').textContent='התחל תרגול'}
   if(m!=='tab'&&tabOn){tabOn=false;$('tgo').textContent='המשך לנגן'}
   if(m==='learn'){show();status(an?'שים אצבעות ופרוט.':'לחץ "התחל" כדי לאפשר מיקרופון.')}
