@@ -496,8 +496,10 @@ function judge(m0){
     if(fr<0){const fq=mf(OPEN[i]);if(L>=2&&!oth(i,fq)&&res[i]>Math.max(floor*12,ref*.2)){extra.push(i);mark[i]=false}return}
     const ok=hidden(i)||res[i]>Math.max(floor*4,ref*(L===3?.1:.025));mark[i]=ok;if(!ok)miss.push(i)});
   const tpc=new Set(cur.iv.map(v=>(cur.root+v)%12)),sup=best.iv.every?[...tpc].every(p=>best.iv.some(v=>(best.root+v)%12===p)):false; // best is the same chord plus extra colour (C vs Cmaj7): harmonics do that
-  const tol=sup?.06:.02,need=[.72,.8,.87][L-1],chordOk=mine>=sims[bi]-tol&&mine>need;
-  const wrong=best.id!==cur.id&&sims[bi]-mine>(L===1?.05:.04)+(sup?.04:0);
+  // sub: what was heard is the target minus its colour note (G7 heard as G): the colour note (7th, 6th, 9th) is usually one thin, quiet string
+  const bpc=new Set(best.iv.map(v=>(best.root+v)%12)),sub=best.id!==cur.id&&[...bpc].every(p=>tpc.has(p))&&bpc.size<tpc.size&&best.root===cur.root;
+  const tol=sub?.14:sup?.06:.02,need=[.72,.8,.87][L-1],chordOk=mine>=sims[bi]-tol&&mine>need;
+  const wrong=best.id!==cur.id&&sims[bi]-mine>(sub?.14:(L===1?.05:.04)+(sup?.04:0));
   {const top=sims.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).slice(0,3);
    $('heard').textContent=`heard: ${top.map(([v,i])=>ALL[i].id+' '+Math.round(v*100)).join(' · ')}   |   ${cur.id} ${Math.round(mine*100)} · level ${Math.round(ref/floor)}`}
   last={miss,extra,inR:+inR.toFixed(2),best:best.id,mine:+mine.toFixed(3),bs:+sims[bi].toFixed(3),chordOk,L};
