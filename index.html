@@ -51,7 +51,7 @@ pre.tabv mark{background:var(--brass);color:#1e120d;border-radius:3px}
 .tips li{margin:4px 0}
 [hidden]{display:none!important}
 label{color:var(--mute)}
-.fbwrap{overflow-x:auto;background:var(--panel);border-radius:24px;padding:16px;margin-top:16px}
+.fbwrap{direction:ltr;overflow-x:auto;background:var(--panel);border-radius:24px;padding:16px;margin-top:16px}
 #fb svg{min-width:760px;width:100%;height:auto;direction:ltr;display:block}
 .sel button.on{background:var(--brass);color:#1e120d;border-color:var(--brass);font-weight:800}
 .info{font-size:17px;margin:10px 0}
@@ -187,6 +187,7 @@ label{color:var(--mute)}
 
   <section id="fbBand" hidden>
     <div class="fbwrap"><div id="fb"></div></div>
+    <p class="tip" id="fbLegend" hidden style="margin:10px 6px 0">זהב = התו לנגן עכשיו · ירוק 1, 2, 3 = התווים הבאים בתור · המספר למטה = מספר השריג · שורה עליונה = מיתר 1 (הדק), כמו בטאב.</p>
     <div class="lesson">
       <div id="lsMap">
         <h2>איך מוצאים כל תו על הגיטרה</h2>
@@ -620,6 +621,7 @@ function tabShow(){
     for(let s=1;s<=6;s++){const n=e2.notes.find(x=>x.s===s),seg=n?String(n.f).padEnd(w,'-'):'-'.repeat(w);
       L[s-1]+='-'+(k===ti?`<mark>${esc(seg)}</mark>`:esc(seg))}}
   $('tabv').innerHTML=L.map(l=>l+'-').join('\n');
+  if(mode==='tab')tabFret();
 }
 function loadTab(txt){tabEv=parseTab(txt);ti=0;tabOn=false;$('tgo').textContent='התחל לנגן';
   if(!tabEv.length){status('לא מצאתי טאב. צריך שש שורות שמתחילות ב-e B G D A E ועם הסימן |.','bad');return}
@@ -693,12 +695,12 @@ const CCOL={C:'#ff9fd0',A:'#7fdca0',G:'#6fc3ff',E:'#e2b14a',D:'#b9a2ff'};
 let thSub='map',thNote=-1,thChord=chord('C'),cgRoot=0,cgSel=null,quiz=null;
 const qst={tq:[],onset:false,adv:0,hint:0};
 
-function fbDraw(dots,label){
-  const F=15,x0=58,w=(1000-x0-14)/F,xf=f=>f===0?x0-28:x0+(f-.5)*w,ys=k=>26+(k-1)*36;
+function fbDraw(dots,label,F=15){
+  const x0=58,w=(1000-x0-14)/F,xf=f=>f===0?x0-28:x0+(f-.5)*w,ys=k=>26+(k-1)*36;
   let s=`<svg viewBox="0 0 1000 250" role="img" aria-label="${esc(label||'צוואר הגיטרה')}">`;
   s+=`<rect x="${x0}" y="12" width="${1000-x0-14}" height="208" rx="6" fill="#3a2419"/>`;
-  [3,5,7,9,15].forEach(f=>s+=`<circle cx="${x0+(f-.5)*w}" cy="116" r="7" fill="#5a3c2c"/>`);
-  s+=`<circle cx="${x0+11.5*w}" cy="80" r="7" fill="#5a3c2c"/><circle cx="${x0+11.5*w}" cy="152" r="7" fill="#5a3c2c"/>`;
+  [3,5,7,9,15,17,19,21].filter(f=>f<=F).forEach(f=>s+=`<circle cx="${x0+(f-.5)*w}" cy="116" r="7" fill="#5a3c2c"/>`);
+  if(F>=12)s+=`<circle cx="${x0+11.5*w}" cy="80" r="7" fill="#5a3c2c"/><circle cx="${x0+11.5*w}" cy="152" r="7" fill="#5a3c2c"/>`;
   s+=`<rect x="${x0-5}" y="12" width="8" height="208" fill="#f6ece0"/>`;
   for(let f=1;f<=F;f++)s+=`<line x1="${x0+f*w}" x2="${x0+f*w}" y1="12" y2="220" stroke="#c9a96a" stroke-width="2"/>`;
   for(let k=1;k<=6;k++)s+=`<line x1="${x0-44}" x2="986" y1="${ys(k)}" y2="${ys(k)}" stroke="#d8c3a5" stroke-width="${.8+k*.35}"/><text x="2" y="${ys(k)+5}" font-size="13" fill="#c9b39d" font-family="Heebo">${k}</text>`;
@@ -706,6 +708,17 @@ function fbDraw(dots,label){
   dots.forEach(d=>{const cx=xf(d.f),cy=ys(d.s),l=String(d.label);
     s+=`<circle cx="${cx}" cy="${cy}" r="15" fill="${d.color||'#e2b14a'}" opacity="${d.dim?.3:1}"/><text x="${cx}" y="${cy+5}" font-size="${l.length>2?11:14}" font-weight="800" text-anchor="middle" fill="#1e120d" opacity="${d.dim?.5:1}" font-family="Heebo">${esc(l)}</text>`});
   $('fb').innerHTML=s+'</svg>';
+}
+function tabFret(){
+  const NN2=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  const mx=tabEv.reduce((x,e)=>Math.max(x,...e.notes.map(n=>n.f)),0),F=Math.min(24,Math.max(12,mx+1)),dots=[],used=new Set();
+  const ev=tabEv[ti];
+  if(ev)ev.notes.forEach(n=>{used.add(n.s+':'+n.f);dots.push({s:n.s,f:n.f,label:NN2[noteMidi(n)%12],color:'#e2b14a'})});
+  for(let k=1;k<=3&&ti+k<tabEv.length;k++)tabEv[ti+k].notes.forEach(n=>{const key=n.s+':'+n.f;if(used.has(key))return;used.add(key);
+    dots.unshift({s:n.s,f:n.f,label:String(k),color:'#7fd18b',dim:k>1})});
+  fbDraw(dots,'tab',F);
+  const g=[...$('fb').querySelectorAll('circle')].find(c=>c.getAttribute('fill')==='#e2b14a'&&c.getAttribute('r')==='15'),wr=$('fb').parentElement;
+  if(g){const sv=$('fb').querySelector('svg'),k=sv.clientWidth/1000,x=+g.getAttribute('cx')*k;wr.scrollTo({left:Math.max(0,x-wr.clientWidth/2),behavior:'smooth'})}
 }
 function thMap(){
   const dots=[];for(let k=1;k<=6;k++)for(let f=0;f<=15;f++){const pc=(OPEN[6-k]+f)%12;
@@ -789,7 +802,7 @@ $('quizGo').onclick=async()=>{if(quiz){quizStop();thMap();status('החידון �
 function setMode(m){
   mode=m;state='idle';
   document.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.m===m));
-  $('pLearn').hidden=m!=='learn';$('pTab').hidden=m!=='tab';$('pTune').hidden=m!=='tune';$('pPrac').hidden=m!=='practice';$('pTheory').hidden=m!=='theory';$('fbBand').hidden=m!=='theory';if(m!=='theory'&&quiz)quizStop();
+  $('pLearn').hidden=m!=='learn';$('pTab').hidden=m!=='tab';$('pTune').hidden=m!=='tune';$('pPrac').hidden=m!=='practice';$('pTheory').hidden=m!=='theory';$('fbBand').hidden=m!=='theory'&&m!=='tab';document.querySelector('#fbBand .lesson').hidden=m!=='theory';$('fbLegend').hidden=m!=='tab';if(m!=='theory'&&quiz)quizStop();
   if(m!=='practice'&&pRun){pRun=false;clearInterval(pT);$('pgo').textContent='התחל תרגול'}
   if(m!=='tab'&&tabOn){tabOn=false;$('tgo').textContent='המשך לנגן'}
   if(m==='learn'){show();status(an?'שים אצבעות ופרוט.':'לחץ "התחל" כדי לאפשר מיקרופון.')}
