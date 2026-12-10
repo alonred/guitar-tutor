@@ -55,6 +55,8 @@ label{color:var(--mute)}
 #fb svg{min-width:760px;width:100%;height:auto;direction:ltr;display:block}
 .sel button.on{background:var(--brass);color:#1e120d;border-color:var(--brass);font-weight:800}
 .info{font-size:17px;margin:10px 0}
+.hear{font-weight:600;color:var(--mute)}.hear.on{color:var(--ok)}
+.meter i.on{background:var(--ok)}
 .lesson{max-width:75ch;font-size:17px}.lesson h2{font-family:"Secular One",Heebo,sans-serif;font-weight:400;color:var(--brass);font-size:28px;margin:22px 0 6px}
 .lesson li{margin:6px 0}.lesson b{color:var(--brass)}
 .ltr{direction:ltr;unicode-bidi:isolate}
@@ -82,6 +84,11 @@ label{color:var(--mute)}
       <p class="sub" id="sub">מי מינור</p>
       <p id="status">לחץ על "התחל" ותן לדפדפן גישה למיקרופון. הקול יגיע למשקפיים.</p>
       <div class="meter" aria-hidden="true"><i id="lvl"></i></div>
+      <div class="row mic">
+        <span id="hear" class="hear">המיקרופון כבוי</span>
+        <select id="micSel" aria-label="בחירת מיקרופון" hidden></select>
+        <label for="sens">רגישות</label><input type="range" id="sens" min="1" max="10" value="6">
+      </div>
 
       <div id="pLearn">
         <div class="row">
@@ -205,7 +212,8 @@ label{color:var(--mute)}
 
   <ul class="tips">
     <li>חבר את המשקפיים לטלפון כרגיל (Bluetooth). ההוראות יישמעו ברמקולים שלהם.</li>
-    <li>שים את הטלפון קרוב לגיטרה. אם האייפון בוחר את המיקרופון של המשקפיים, הזיהוי עדיין עובד, רק פחות מדויק.</li>
+    <li>המשקפיים לא חובה: זה עובד רק לפי צליל. בלי משקפיים הקול יוצא מהרמקול של הטלפון, והמיקרופון של הטלפון שומע את הגיטרה הכי טוב.</li>
+    <li>אם הפס הירוק לא זז כשאתה מנגן: הגדל את הרגישות, קרב את הטלפון לגיטרה, או בחר את המיקרופון של הטלפון ברשימה (מופיעה אחרי "התחל" כשיש יותר ממיקרופון אחד).</li>
     <li>אקורדים: שים אצבעות, פרוט פעם אחת לאט וחכה לתשובה. שתי הצלחות ברצף מעבירות לאקורד הבא במסלול.</li>
     <li>טאבים: אפשר להדביק כל טאב טקסט רגיל (שש שורות e B G D A E). כל תו נבדק, ורק אחרי שניגנת נכון עוברים לבא.</li>
     <li>כדאי לכוון קודם בטיונר, אחרת הזיהוי פחות מדויק.</li>
@@ -341,14 +349,37 @@ $('next').onclick=()=>{courseI=(courseI+1)%COURSE.length;pick(chord(COURSE[cours
 $('alt').onclick=()=>{si=(si+1)%cur.shapes.length;streak=0;show();say('צורה '+(si+1)+'. '+how())};
 
 // ---------- audio ----------
+let stream=null,lastHeard=0,warned=0;
+const T0=()=>thr();
+const thr=()=>.02*Math.pow(.6,+$('sens').value-1);
+async function openMic(id){
+  const c={echoCancellation:false,noiseSuppression:false,autoGainControl:false};if(id)c.deviceId={exact:id};
+  const st=await navigator.mediaDevices.getUserMedia({audio:c});
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=st;
+  if(src)try{src.disconnect()}catch(e){}
+  src=ac.createMediaStreamSource(st);if(an)src.connect(an);
+  const tr=st.getAudioTracks()[0];
+  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+    $('micSel').innerHTML=ds.map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||('מיקרופון '+(i+1)))}</option>`).join('');
+    const cur=tr.getSettings().deviceId;if(cur)$('micSel').value=cur;$('micSel').hidden=ds.length<2;
+    try{localStorage.setItem('gt-mic',cur||'')}catch(e){}
+  }catch(e){}
+  return tr.label;
+}
+$('micSel').onchange=async()=>{try{const l=await openMic($('micSel').value);status('עברתי למיקרופון: '+l+'. נגן משהו ותראה אם הפס זז.')}catch(e){status('לא הצלחתי לפתוח את המיקרופון הזה.','bad')}};
+document.addEventListener('pointerdown',()=>{if(ac&&ac.state!=='running')ac.resume()});
 async function start(isTest){
   if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();
   await ac.resume();
   if(an)return true;
+  let label='';
   try{
     if(isTest)src=ac.createGain();
-    else{const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});src=ac.createMediaStreamSource(st)}
+    else{let saved='';try{saved=localStorage.getItem('gt-mic')||''}catch(e){}
+      try{label=await openMic(saved)}catch(e){if(!saved)throw e;label=await openMic('')}}
   }catch(e){status('אין גישה למיקרופון. צריך לאשר גישה בדפדפן (ובאייפון: הגדרות › Safari › מיקרופון).','bad');return false}
+  if(/bluetooth|ray|meta|glass|hands|headset/i.test(label))setTimeout(()=>status('שים לב: אני משתמש במיקרופון של המשקפיים ('+label+'). הוא מסנן מוזיקה. אם אני לא שומע, בחר למטה את המיקרופון של האייפון.','bad'),3500);
+  lastHeard=performance.now();
   an=ac.createAnalyser();an.fftSize=16384;an.smoothingTimeConstant=0;
   src.connect(an);tb=new Float32Array(an.fftSize);fb=new Float32Array(an.frequencyBinCount);
   timer=setInterval(tick,40);return true;
@@ -362,7 +393,9 @@ function tick(){
   an.getFloatTimeDomainData(tb);
   let s=0;for(let i=tb.length-1024;i<tb.length;i++)s+=tb[i]*tb[i];
   rms=Math.sqrt(s/1024);const now=performance.now();
-  $('lvl').style.width=Math.min(100,rms*400)+'%';
+  const T=thr(),heard=rms>T;$('lvl').style.width=Math.min(100,rms/T*35)+'%';$('lvl').classList.toggle('on',heard);
+  if(heard)lastHeard=now;$('hear').textContent=heard?'שומע אותך ✓':(now-lastHeard<1500?'שומע אותך ✓':'מקשיב…');$('hear').classList.toggle('on',now-lastHeard<1500);
+  if(auto&&now-lastHeard>15000&&now-warned>30000&&!busy()&&mode!=='practice'){warned=now;const t='אני לא שומע את הגיטרה. הגדל את הרגישות, קרב את הטלפון, או בחר מיקרופון אחר.';status(t,'bad');say(t)}
   if(mode==='tune')tune(now);
   else if(mode==='tab'&&auto)tabTick(now);
   else if(mode==='theory'&&auto)quizTick(now);
@@ -370,7 +403,7 @@ function tick(){
   avg=avg*.95+rms*.05;
 }
 function collect(now,cb){
-  if(state==='idle'&&now>cool&&!busy()&&rms>Math.max(.012,avg*3)){state='wait';t0=now;acc=new Float32Array(fb.length);n=0}
+  if(state==='idle'&&now>cool&&!busy()&&rms>Math.max(T0(),avg*2.5)){state='wait';t0=now;acc=new Float32Array(fb.length);n=0}
   if(state==='wait'&&now-t0>180){an.getFloatFrequencyData(fb);for(let i=0;i<fb.length;i++)acc[i]+=10**(fb[i]/20);if(++n>=6){state='idle';cool=now+1400;cb(acc)}}
 }
 
@@ -423,7 +456,7 @@ function judge(m){
 // ---------- pitch ----------
 function pitch(){
   const N=2048,bf=tb.subarray(tb.length-N),sr=ac.sampleRate,lo=Math.floor(sr/1100),hi=Math.floor(sr/70);
-  let e=0;for(let i=0;i<N;i++)e+=bf[i]*bf[i];if(Math.sqrt(e/N)<.006)return 0;
+  let e=0;for(let i=0;i<N;i++)e+=bf[i]*bf[i];if(Math.sqrt(e/N)<Math.min(.006,thr()))return 0;
   const ns=new Float32Array(hi+2);let mx=0;
   for(let L=lo;L<=hi+1;L++){let c=0,q=0;for(let i=0;i+L<N;i++){c+=bf[i]*bf[i+L];q+=bf[i]*bf[i]+bf[i+L]*bf[i+L]}ns[L]=q?2*c/q:0;if(ns[L]>mx)mx=ns[L]}
   if(mx<.6)return 0;
@@ -505,7 +538,7 @@ function tabTick(now){
     const miss=ev.notes.filter((n,k)=>pk[k]<Math.max(floor*6,ref*.05));
     if(ref<floor*8)return;
     if(!miss.length){status('נכון!','ok');ding();tabAdvance()}else{const t=miss.slice(0,2).map(noteSay).join(', ')+' לא נשמע.';status(t,'bad');say(t)}});return}
-  if(!onsetSeen){if(now-advAt>120&&rms>Math.max(.01,avg*2))onsetSeen=true;else return}
+  if(!onsetSeen){if(now-advAt>120&&rms>Math.max(T0()*.8,avg*2))onsetSeen=true;else return}
   if(++tuneN%2)return;
   const f=pitch();if(!f){tq=[];return}
   tq.push(12*Math.log2(f/440)+69);if(tq.length>3)tq.shift();if(tq.length<2)return;
@@ -628,7 +661,7 @@ function quizNew(){
 }
 function quizTick(now){
   if(!quiz||quiz.done||busy())return;
-  if(!qst.onset){if(now-qst.adv>120&&rms>Math.max(.01,avg*2))qst.onset=true;else return}
+  if(!qst.onset){if(now-qst.adv>120&&rms>Math.max(T0()*.8,avg*2))qst.onset=true;else return}
   if(++tuneN%2)return;
   const f=pitch();if(!f){qst.tq=[];return}
   qst.tq.push(12*Math.log2(f/440)+69);if(qst.tq.length>3)qst.tq.shift();if(qst.tq.length<2)return;
