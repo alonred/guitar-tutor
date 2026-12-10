@@ -55,6 +55,7 @@ label{color:var(--mute)}
 #fb svg{min-width:760px;width:100%;height:auto;direction:ltr;display:block}
 .sel button.on{background:var(--brass);color:#1e120d;border-color:var(--brass);font-weight:800}
 .info{font-size:17px;margin:10px 0}
+.vset{margin:6px 0 10px;color:var(--mute)}.vset summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}.tip{font-size:15px;color:var(--mute);margin:6px 0}
 .hear{font-weight:600;color:var(--mute)}.hear.on{color:var(--ok)}
 .meter i.on{background:var(--ok)}
 .lesson{max-width:75ch;font-size:17px}.lesson h2{font-family:"Secular One",Heebo,sans-serif;font-weight:400;color:var(--brass);font-size:28px;margin:22px 0 6px}
@@ -89,6 +90,13 @@ label{color:var(--mute)}
         <select id="micSel" aria-label="בחירת מיקרופון" hidden></select>
         <label for="sens">רגישות</label><input type="range" id="sens" min="1" max="10" value="6">
       </div>
+      <details class="vset">
+        <summary>הגדרות קול</summary>
+        <div class="row"><label for="voiceSel">קול</label><select id="voiceSel"></select><button id="vTest">נסה</button></div>
+        <div class="row"><label for="vRate">מהירות</label><input type="range" id="vRate" min="0.7" max="1.4" step="0.05" value="1.05">
+          <label for="vPitch">גובה</label><input type="range" id="vPitch" min="0.6" max="1.6" step="0.05" value="1"></div>
+        <p class="tip" id="voiceHint">לקול עברי טבעי בחינם באייפון: הגדרות › נגישות › תוכן מדובר › קולות › עברית › הורד את Carmit (משופר). אחר כך רענן את הדף ובחר אותו כאן (מסומן ★).</p>
+      </details>
 
       <div id="pLearn">
         <div class="row">
@@ -293,15 +301,29 @@ let auto=true,avg=0,state='idle',t0=0,acc=null,n=0,cool=0,speakUntil=0,lastTuneS
 const shp=()=>cur.shapes[si]||cur.shapes[0];
 
 // ---------- speech ----------
-let heV=null;
-const pickV=()=>{const v=speechSynthesis.getVoices();heV=v.find(x=>/^he/i.test(x.lang))||null};
-if('speechSynthesis' in window){pickV();speechSynthesis.onvoiceschanged=pickV}
+let heV=null,VS=[];
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const vScore=v=>(/premium|פרימיום/i.test(v.name+v.voiceURI)?30:0)+(/enhanced|משופר|neural|natural/i.test(v.name+v.voiceURI)?20:0)+(v.localService?2:0);
+function pickV(){
+  const all=speechSynthesis.getVoices();if(!all.length)return;
+  const he=all.filter(x=>/^he|^iw/i.test(x.lang)).sort((a,b)=>vScore(b)-vScore(a));
+  VS=he.length?he:all;const saved=lsGet('gt-voice');
+  heV=VS.find(v=>v.voiceURI===saved)||VS[0]||null;
+  $('voiceSel').innerHTML=VS.map(v=>`<option value="${esc(v.voiceURI)}">${esc(v.name)}${vScore(v)>=20?' ★':''}</option>`).join('');
+  if(heV)$('voiceSel').value=heV.voiceURI;
+  $('voiceHint').hidden=he.some(v=>vScore(v)>=20);
+}
+if('speechSynthesis' in window){pickV();speechSynthesis.onvoiceschanged=pickV;setTimeout(pickV,800)}
+$('voiceSel').onchange=()=>{heV=VS.find(v=>v.voiceURI===$('voiceSel').value)||heV;lsSet('gt-voice',heV.voiceURI);say('שלום! ככה אני נשמע עכשיו.')};
+['vRate','vPitch'].forEach(id=>{const v=lsGet('gt-'+id);if(v)$(id).value=v;$(id).onchange=()=>{lsSet('gt-'+id,$(id).value);say('ככה זה נשמע.')}});
+$('vTest').onclick=()=>say('יפה מאוד! עכשיו שים אצבע 2 על מיתר 5, שריג 2.');
 let mute=false;
 function say(t){
   if(mute||!('speechSynthesis' in window))return;
   speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(t);u.lang='he-IL';if(heV)u.voice=heV;u.rate=1.05;
-  speakUntil=performance.now()+t.length*90+800;
+  const r=+$('vRate').value;
+  const u=new SpeechSynthesisUtterance(t);u.lang=heV?heV.lang:'he-IL';if(heV)u.voice=heV;u.rate=r;u.pitch=+$('vPitch').value;
+  speakUntil=performance.now()+t.length*90/r+800;
   u.onend=()=>{speakUntil=performance.now()+300};
   speechSynthesis.speak(u);
 }
