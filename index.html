@@ -90,12 +90,13 @@ label{color:var(--mute)}
         <select id="micSel" aria-label="בחירת מיקרופון" hidden></select>
         <label for="sens">רגישות</label><input type="range" id="sens" min="1" max="10" value="6">
       </div>
-      <p class="tip ltrnum" id="diag"></p>
       <details class="vset">
-        <summary>הגדרות קול</summary>
+        <summary>הגדרות</summary>
+        <div class="row"><label for="lvlSel">רמת בדיקה</label><select id="lvlSel"><option value="1">מתחיל (סלחני)</option><option value="2">רגיל</option><option value="3">מדויק (כל מיתר)</option></select></div>
         <div class="row"><label for="voiceSel">קול</label><select id="voiceSel"></select><button id="vTest">נסה</button></div>
         <div class="row"><label for="vRate">מהירות</label><input type="range" id="vRate" min="0.7" max="1.4" step="0.05" value="1.05">
           <label for="vPitch">גובה</label><input type="range" id="vPitch" min="0.6" max="1.6" step="0.05" value="1"></div>
+        <p class="tip" id="diag" dir="auto"></p>
         <p class="tip" id="voiceHint">לקול עברי טבעי בחינם באייפון: הגדרות › נגישות › תוכן מדובר › קולות › עברית › הורד את Carmit (משופר). אחר כך רענן את הדף ובחר אותו כאן (מסומן ★).</p>
       </details>
 
@@ -318,7 +319,7 @@ function pickV(){
 }
 if('speechSynthesis' in window){pickV();speechSynthesis.onvoiceschanged=pickV;setTimeout(pickV,800)}
 $('voiceSel').onchange=()=>{heV=VS.find(v=>v.voiceURI===$('voiceSel').value)||heV;lsSet('gt-voice',heV.voiceURI);say('שלום! ככה אני נשמע עכשיו.')};
-['vRate','vPitch'].forEach(id=>{const v=lsGet('gt-'+id);if(v)$(id).value=v;$(id).onchange=()=>{lsSet('gt-'+id,$(id).value);say('ככה זה נשמע.')}});
+['vRate','vPitch','lvlSel'].forEach(id=>{const v=lsGet('gt-'+id);if(v)$(id).value=v;$(id).onchange=()=>{lsSet('gt-'+id,$(id).value);say(id==='lvlSel'?'רמת בדיקה: '+$(id).selectedOptions[0].text:'ככה זה נשמע.')}});
 $('vTest').onclick=()=>say('יפה מאוד! עכשיו שים אצבע 2 על מיתר 5, שריג 2.');
 let mute=false;
 function say(t){
@@ -457,34 +458,42 @@ function tpl(sh){if(sh.w)return sh.w;const w=new Array(12).fill(0);
   sh.f.forEach((fr,i)=>{if(fr<0)return;const p=(OPEN[i]+fr)%12;w[p]+=1.75;w[(p+7)%12]+=.33});return sh.w=w}
 function simS(sh,cv){const w=tpl(sh);let d=0,x=0,y=0;for(let k=0;k<12;k++){d+=w[k]*cv[k];x+=w[k]*w[k];y+=cv[k]*cv[k]}return d/Math.sqrt(x*y||1)}
 const sim=(ch,cv)=>Math.max(...ch.shapes.map(sh=>simS(sh,cv)));
+const level=()=>+$('lvlSel').value;
 function judge(m){
-  const s=shp(),floor=floorOf(m),res={},pcs=new Set(),played=s.f.map((fr,i)=>fr<0?0:mf(OPEN[i]+fr));let ref=0;
+  const s=shp(),floor=floorOf(m),res={},pcs=new Set(),played=s.f.map((fr,i)=>fr<0?0:mf(OPEN[i]+fr)),L=level();let ref=0;
   const hidden=i=>played.some((p,j)=>j<i&&p&&[2,3,4].some(k=>Math.abs(played[i]/(p*k)-1)<.015));
-  s.f.forEach((fr,i)=>{const fq=mf(OPEN[i]+Math.max(fr,0));res[i]=peak(m,fq);
-    if(fr>=0){pcs.add((OPEN[i]+fr)%12);ref=Math.max(ref,res[i],peak(m,2*fq))}});
+  const oth=(i,f)=>played.some((p,j)=>j!==i&&p&&[1,2,3,4,5].some(k=>Math.abs(f/(p*k)-1)<.015));
+  // phone mics barely hear low fundamentals, so low strings are judged by their own overtones (only those no other string makes)
+  const pres=(i,f)=>L<3?Math.max(peak(m,f),.7*peak(m,2*f),.5*peak(m,3*f)):f>=150?peak(m,f):Math.max(peak(m,f),oth(i,2*f)?0:.7*peak(m,2*f),oth(i,3*f)?0:.5*peak(m,3*f));
+  s.f.forEach((fr,i)=>{const fq=mf(OPEN[i]+Math.max(fr,0));
+    if(fr<0)res[i]=Math.max(peak(m,fq),oth(i,2*fq)?0:.7*peak(m,2*fq));else{res[i]=pres(i,fq);pcs.add((OPEN[i]+fr)%12);ref=Math.max(ref,res[i])}});
   const cv=chroma(m),tot=cv.reduce((x,y)=>x+y,0)||1,inR=[...pcs].reduce((x,p)=>x+cv[p],0)/tot;
   const sims=ALL.map(c=>sim(c,cv));let bi=0;sims.forEach((v,i)=>{if(v>sims[bi])bi=i});
   const mine=Math.max(simS(s,cv),sim(cur,cv)),best=ALL[bi];
   const miss=[],extra=[],mark={};
   s.f.forEach((fr,i)=>{
-    if(fr<0){const fq=mf(OPEN[i]);if(!played.some(p=>p&&[1,2,3,4].some(k=>Math.abs(fq/(p*k)-1)<.015))&&res[i]>Math.max(floor*10,ref*.12)){extra.push(i);mark[i]=false}return}
-    const ok=hidden(i)||res[i]>Math.max(floor*6,ref*.04);mark[i]=ok;if(!ok)miss.push(i)});
-  last={miss,extra,inR,best:best.id,mine:+mine.toFixed(3),bs:+sims[bi].toFixed(3)};
-  if(ref<floor*8){const t='לא שמעתי טוב. פרוט שוב, קצת יותר חזק.';status(t,'bad');say(t);return}
+    if(fr<0){const fq=mf(OPEN[i]);if(L>=2&&!oth(i,fq)&&res[i]>Math.max(floor*12,ref*.2)){extra.push(i);mark[i]=false}return}
+    const ok=hidden(i)||res[i]>Math.max(floor*4,ref*(L===3?.1:.025));mark[i]=ok;if(!ok)miss.push(i)});
+  const tpc=new Set(cur.iv.map(v=>(cur.root+v)%12)),sup=best.iv.every?[...tpc].every(p=>best.iv.some(v=>(best.root+v)%12===p)):false; // best is the same chord plus extra colour (C vs Cmaj7): harmonics do that
+  const tol=sup?.06:.02,need=[.72,.8,.87][L-1],chordOk=mine>=sims[bi]-tol&&mine>need;
+  const wrong=best.id!==cur.id&&sims[bi]-mine>(L===1?.1:.06)+(sup?.04:0);
+  last={miss,extra,inR:+inR.toFixed(2),best:best.id,mine:+mine.toFixed(3),bs:+sims[bi].toFixed(3),chordOk,L};
+  if(ref<floor*6){const t='לא שמעתי טוב. פרוט שוב, קצת יותר חזק, וקרב את הטלפון.';status(t,'bad');say(t);return}
   show(mark);
-  if(best.id!==cur.id&&sims[bi]-mine>.05){
+  if(wrong){
     streak=0;let bs=null,bd=9;best.shapes.forEach(x=>{const d=x.f.filter((v,i)=>v!==s.f[i]).length;if(d<bd){bd=d;bs=x}});
     let t=`זה נשמע כמו ${best.he}. `;
     if(bd<=3)t+=s.f.map((fr,i)=>fr===bs.f[i]?'':fr>0?`מיתר ${6-i}: אצבע ${s.g[i]} על שריג ${fr}.`:fr===0?`מיתר ${6-i} צריך להיות פתוח.`:`לא לנגן את מיתר ${6-i}.`).filter(Boolean).slice(0,2).join(' ');
     else t+='בדוק את האצבעות לפי השרטוט.';
     status(t,'bad');say(t);return;
   }
-  if(!miss.length&&!extra.length&&inR>.55){
-    streak++;
+  const pass=chordOk&&!extra.length&&(L<3||!miss.length);
+  if(pass){
+    streak++;const tip=L<3&&miss.length?` (מיתר ${6-miss[0]} קצת חלש)`:'';
     if(streak>=2&&COURSE.includes(cur.id)){const ni=(COURSE.indexOf(cur.id)+1)%COURSE.length,nx=chord(COURSE[ni]);
       status('מעולה! עוברים ל'+nx.he,'ok');say('מעולה! עוברים ל'+nx.he+'.');setTimeout(()=>{if(mode==='learn')pick(nx,ni)},2600)}
     else if(streak>=2){status('מעולה! אפשר לבחור אקורד אחר.','ok');say('מעולה!')}
-    else{status('יפה מאוד! עוד פעם אחת.','ok');say('יפה מאוד! עוד פעם אחת.')}
+    else{status('יפה מאוד! עוד פעם אחת.'+tip,'ok');say('יפה מאוד! עוד פעם אחת.')}
     return;
   }
   streak=0;let t='';
@@ -492,7 +501,7 @@ function judge(m){
   else if(miss.length)t=miss.slice(0,2).map(i=>s.f[i]>0
       ?`מיתר ${6-i} לא נשמע. לחץ חזק יותר עם אצבע ${s.g[i]}, קרוב לפס.`
       :`מיתר ${6-i} הפתוח לא נשמע. בדוק שאף אצבע לא נוגעת בו.`).join(' ');
-  else t='יש צליל לא שייך. אולי אצבע נוגעת במיתר שכן. נסה לעמוד על קצות האצבעות.';
+  else t='כמעט! משהו לא נקי. לחץ עם קצות האצבעות ופרוט שוב לאט.';
   status(t,'bad');say(t);
 }
 
@@ -781,6 +790,9 @@ show();
 window.__test={
   start:()=>start(true),chord,ALL,set auto(v){auto=v},set mute(v){mute=v},
   play(notes){const t=ac.currentTime;notes.forEach(f0=>[1,2,3,4].forEach(h=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f0*h;g.gain.setValueAtTime(.08/h,t);g.gain.exponentialRampToValueAtTime(.001,t+1.5);o.connect(g).connect(src);o.start(t);o.stop(t+1.6)}))},
+  real(notes,noise=.004){const t=ac.currentTime;notes.forEach(f0=>{const det=2**((Math.random()*16-8)/1200),hs=f0<150?[.15,1,.7,.5,.35,.25]:[1,.7,.45,.3,.2,.1];
+    hs.forEach((a,k)=>{const h=k+1,o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f0*det*h*(1+.0004*h*h);g.gain.setValueAtTime(.05*a,t);g.gain.exponentialRampToValueAtTime(.0005,t+1.2+.4/h);o.connect(g).connect(src);o.start(t);o.stop(t+2)})});
+    const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*noise;const n=ac.createBufferSource();n.buffer=b;n.connect(src);n.start(t)},
   shapeFreqs(sh,skip=[],extra=[]){return sh.f.map((fr,i)=>(fr<0&&!extra.includes(i))||skip.includes(i)?0:mf(OPEN[i]+Math.max(fr,0))).filter(Boolean)},
   snap(){auto=false;an.getFloatFrequencyData(fb);judge(fb.map(v=>10**(v/20)));return last},
   set cur(c){cur=c;si=0;streak=0},get cur(){return cur},get status(){return $('status').textContent},setMode,parseTab,
