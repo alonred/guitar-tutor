@@ -131,9 +131,11 @@ label{color:var(--mute)}
       </div>
 
       <div id="pTune" hidden>
+        <div class="row chips sel" id="tStr"></div>
         <div class="needle"><i id="ndl"></i></div>
-        <div class="row"><label><input type="checkbox" id="tvoice" checked> הנחיה קולית</label></div>
-        <div class="row"><button class="go" data-start>התחל</button></div>
+        <div class="row"><label><input type="checkbox" id="tvoice" checked> הנחיה קולית</label>
+          <label><input type="checkbox" id="tauto" checked> לעבור לבד למיתר הבא</label></div>
+        <div class="row"><button class="go" data-start>התחל לכוון</button><button id="tReset">להתחיל מחדש ממיתר 6</button></div>
       </div>
 
       <div id="pPrac" hidden>
@@ -476,8 +478,8 @@ function judge(m){
 }
 
 // ---------- pitch ----------
-function pitch(){
-  const N=2048,bf=tb.subarray(tb.length-N),sr=ac.sampleRate,lo=Math.floor(sr/1100),hi=Math.floor(sr/70);
+function pitch(minF=70,maxF=1100){
+  const N=minF<110?4096:2048,bf=tb.subarray(tb.length-N),sr=ac.sampleRate,lo=Math.max(2,Math.floor(sr/maxF)),hi=Math.floor(sr/minF);
   let e=0;for(let i=0;i<N;i++)e+=bf[i]*bf[i];if(Math.sqrt(e/N)<Math.min(.006,thr()))return 0;
   const ns=new Float32Array(hi+2);let mx=0;
   for(let L=lo;L<=hi+1;L++){let c=0,q=0;for(let i=0;i+L<N;i++){c+=bf[i]*bf[i+L];q+=bf[i]*bf[i]+bf[i+L]*bf[i+L]}ns[L]=q?2*c/q:0;if(ns[L]>mx)mx=ns[L]}
@@ -489,19 +491,38 @@ function pitch(){
 const NOTE_HE=['דו','דו דיאז','רה','רה דיאז','מי','פה','פה דיאז','סול','סול דיאז','לה','לה דיאז','סי'];
 
 // ---------- tuner ----------
-let tuneN=0;const EMPTY={f:[0,0,0,0,0,0],g:[0,0,0,0,0,0]};
+let tuneN=0,tStr=0,tOk=0,tDone=false,tDoneAll=[false,false,false,false,false,false];const EMPTY={f:[0,0,0,0,0,0],g:[0,0,0,0,0,0]};
+const LET=['E','A','D','G','B','E'];
+function tuneSel(i,speak=true){
+  tStr=i;tOk=0;tDone=false;stable=[];
+  $('tStr').innerHTML=LET.map((l,k)=>`<button data-i="${k}" class="${k===i?'on':''}">${6-k} · ${l}${tDoneAll[k]?' ✓':''}</button>`).join('');
+  $('name').textContent=LET[i];$('sub').textContent=`מיתר ${6-i} (${SN[i]}) · ${mf(OPEN[i]).toFixed(1)} הרץ`;
+  $('ndl').style.left='calc(50% - 4px)';draw(EMPTY,{[i]:null},{label:'tuner'});
+  status(an?`נגן את מיתר ${6-i} פתוח, ותן לו לצלצל.`:'לחץ "התחל לכוון" כדי לאפשר מיקרופון.');
+  if(speak&&an)say(`מיתר ${6-i}, ${SN[i]}. נגן אותו.`);
+}
 function tune(now){
-  if(++tuneN%3)return;
-  const f=pitch();if(!f){stable=[];return}
-  let bi=0,bc=1e9;OPEN.forEach((m,i)=>{const c=1200*Math.log2(f/mf(m));if(Math.abs(c)<Math.abs(bc)){bc=c;bi=i}});
-  stable.push(bc);if(stable.length>5)stable.shift();
-  const c=stable.slice().sort((x,y)=>x-y)[stable.length>>1];
-  $('name').textContent=['E','A','D','G','B','E'][bi];$('sub').textContent=`מיתר ${6-bi} (${SN[bi]}) · ${f.toFixed(1)} הרץ`;
+  if(++tuneN%2||tDone)return;
+  if(busy()){stable=[];return}
+  const target=mf(OPEN[tStr]),f=pitch(target/1.25,target*1.25);if(!f){stable=[];tOk=0;return}
+  stable.push(1200*Math.log2(f/target));if(stable.length>5)stable.shift();if(stable.length<3)return;
+  const c=stable.slice().sort((x,y)=>x-y)[stable.length>>1],ok=Math.abs(c)<6;
+  $('sub').textContent=`מיתר ${6-tStr} (${SN[tStr]}) · ${f.toFixed(1)} הרץ · יעד ${target.toFixed(1)}`;
   $('ndl').style.left=`calc(${50+Math.max(-50,Math.min(50,c))}% - 4px)`;
-  const ok=Math.abs(c)<5,t=ok?`מיתר ${6-bi} מכוון`:c<0?`מיתר ${6-bi} נמוך, להדק`:`מיתר ${6-bi} גבוה, לשחרר`;
-  status(t+(ok?'':` (${Math.round(c)} סנט)`),ok?'ok':'bad');
-  draw(EMPTY,{[bi]:ok},{label:'tuner'});
-  if($('tvoice').checked&&stable.length>=4&&now-lastTuneSay>2200&&!busy()){lastTuneSay=now;say(ok?'מכוון':c<0?'להדק':'לשחרר')}
+  draw(EMPTY,{[tStr]:ok},{label:'tuner'});
+  if(ok){
+    tOk++;status(`מיתר ${6-tStr} מכוון ✓`,'ok');
+    if(tOk>=3){tDone=true;tDoneAll[tStr]=true;ding();
+      const nx=tDoneAll.findIndex((d,k)=>!d&&k>tStr),any=tDoneAll.findIndex(d=>!d);
+      if($('tauto').checked&&(nx>=0||any>=0)){const n=nx>=0?nx:any;say(`מכוון! עכשיו מיתר ${6-n}, ${SN[n]}.`);setTimeout(()=>{if(mode==='tune')tuneSel(n,false)},1700)}
+      else if(any<0){status('כל הגיטרה מכוונת! 🎸','ok');say('כל הגיטרה מכוונת! כל הכבוד.');tuneSel(tStr,false);tDone=true;status('כל הגיטרה מכוונת!','ok')}
+      else{say('מכוון!');setTimeout(()=>{if(mode==='tune')tuneSel(tStr,false)},1500)}
+    }
+    return;
+  }
+  tOk=0;const big=Math.abs(c)>25;
+  status(`מיתר ${6-tStr} ${c<0?'נמוך: להדק':'גבוה: לשחרר'} (${Math.round(c)} סנט)`,'bad');
+  if($('tvoice').checked&&now-lastTuneSay>2400){lastTuneSay=now;say(c<0?(big?'להדק':'להדק טיפה'):(big?'לשחרר':'לשחרר טיפה'))}
 }
 
 // ---------- tabs ----------
@@ -719,12 +740,21 @@ function setMode(m){
   if(m!=='tab'&&tabOn){tabOn=false;$('tgo').textContent='המשך לנגן'}
   if(m==='learn'){show();status(an?'שים אצבעות ופרוט.':'לחץ "התחל" כדי לאפשר מיקרופון.')}
   if(m==='tab'){tabShow();status('בחר שיר או הדבק טאב, ולחץ "התחל לנגן".')}
-  if(m==='tune'){draw(EMPTY,{},{label:'tuner'});$('name').textContent='טיונר';$('sub').textContent='נגן מיתר פתוח אחד';status(an?'נגן מיתר אחד פתוח.':'לחץ "התחל" כדי לאפשר מיקרופון.')}
+  if(m==='tune')tuneSel(tStr,!!an);
   if(m==='practice')prev();
   if(m==='theory')thRender();
 }
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('[role=tab]');if(b)setMode(b.dataset.m)};
-async function go(){say('שלום! מתחילים.');if(await start(false)){if(mode==='learn')pick(cur);else status('מקשיב… נגן מיתר אחד פתוח.')}}
+async function go(){
+  try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+  say('שלום! מתחילים.');
+  const btns=document.querySelectorAll('[data-start]');btns.forEach(b=>b.textContent='פותח מיקרופון…');
+  let ok=false;try{ok=await start(false)}catch(e){status('משהו נכשל בפתיחת המיקרופון: '+e.message,'bad')}
+  btns.forEach(b=>b.textContent=ok?'מקשיב ✓':'התחל');if(!ok)return;
+  if(mode==='learn')pick(cur);else if(mode==='tune')tuneSel(tStr);else status('מקשיב…');
+}
+$('tStr').onclick=e=>{const b=e.target.closest('button');if(b)tuneSel(+b.dataset.i)};
+$('tReset').onclick=()=>{tDoneAll=[false,false,false,false,false,false];tuneSel(0)};
 document.querySelectorAll('[data-start]').forEach(b=>b.onclick=go);
 show();
 
@@ -736,6 +766,7 @@ window.__test={
   snap(){auto=false;an.getFloatFrequencyData(fb);judge(fb.map(v=>10**(v/20)));return last},
   set cur(c){cur=c;si=0;streak=0},get cur(){return cur},get status(){return $('status').textContent},setMode,parseTab,
   tab:{start(){tabOn=true;onsetSeen=false;advAt=0},get i(){return ti},set i(v){ti=v}},
+  get ac(){return ac},tick:()=>tick(),  pitch:(a,b)=>pitch(a,b),get tune(){return {tStr,tOk,tDone,stable:stable.slice(),busy:busy()}},
   caged:r=>cagedShapes(r),quiz:{start(){quizNew();return quiz},get q(){return quiz}},th(t){thSub=t;thRender()},
   validate(){const bad=[];ALL.forEach(c=>c.shapes.forEach(s=>{const pcs=new Set(s.f.map((v,i)=>v<0?-1:(OPEN[i]+v)%12).filter(v=>v>=0)),want=new Set(c.iv.map(v=>(c.root+v)%12));
     if([...pcs].some(p=>!want.has(p))||!pcs.has(c.root)||[...want].filter(p=>!pcs.has(p)).length>(c.q==='9'?1:0))bad.push(c.id+':'+s.f.join(','))}));
